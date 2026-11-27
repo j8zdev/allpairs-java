@@ -44,6 +44,16 @@ Die Dokumentation hat zwei Teile:
 - Der Generator ist eine Portierung der freien Python-Bibliothek
   [allpairspy](https://github.com/thombashi/allpairspy) (Version 2.5.1, MIT-Lizenz), die
   anschließend erweitert wurde.
+- Ein Vorteil gegenüber dem Original ist die Constraint-Propagation (verallgemeinerte
+  Kantenkonsistenz, GAC; [Abschnitt 5](#5-constraint-propagation)): Die Java-Version rechnet jede
+  Wahl sofort auf die übrigen Parameter durch und erkennt Sackgassen früh. Darauf beruhen zwei
+  Verbesserungen:
+  - Sie bleibt auch mit vielen Bedingungen schnell. In der Python-Version brach die Laufzeit
+    dabei dramatisch ein; deshalb ließen sich bedingte Werte dort nicht als Bedingungen abbilden.
+    Jetzt sind sie gewöhnliche Bedingungen ([Bedingte Werte](#bedingte-werte)).
+  - Sie deckt auch die erlaubten Paare ab, die das Original auslässt
+    (Vervollständigungsphase, [Abschnitt 7](#7-erzeugen-der-testsuite)). Erst die schnelle Suche
+    macht es bezahlbar, jedes fehlende Paar gezielt nachzuholen oder als unmöglich nachzuweisen.
 - **Portierung, Erweiterungen, automatische Tests und diese Seite wurden vollständig vom
   KI-Modell Claude Fable 5.2 (Anthropic) erstellt.** Anforderungen und Entscheidungen kamen von
   uns; den Code hat das Modell geschrieben.
@@ -74,8 +84,8 @@ Das Ergebnis ist eine kleine, aber nicht garantiert die kleinstmögliche Menge v
 | Baustein | Bedeutung |
 |---|---|
 | Parameter mit Werteliste | Der Generator wählt für jeden Testfall einen der Werte. |
-| Bedingung (Constraint) | Ein Ausdruck, der für jeden Testfall wahr sein muss, z. B. `!(marke == 'Y' && system == '98')`. |
-| Berechneter Parameter | Wird nicht gewählt, sondern per Formel aus anderen Parametern berechnet, z. B. `betrag * satz + 10`. |
+| Bedingung (Constraint) | Ein Ausdruck, der für jeden Testfall wahr sein muss, z. B. `!(tarif == 'Risiko' && eintrittsalter == 70)`. |
+| Berechneter Parameter | Wird nicht gewählt, sondern per Formel aus anderen Parametern berechnet, z. B. das Endalter `eintrittsalter + laufzeit`. |
 | Bedingte Werte | Ein Parameter, dessen Werteliste von Bedingungen abhängt (mehrere Zeilen mit je einer Bedingung). |
 | Verteilung | Legt fest, welchen Wert ein Parameter bekommt, wenn es für die Abdeckung egal ist. |
 | Vorhandene Testfälle | Bereits getestete Testfälle, die übernommen und nicht noch einmal erzeugt werden. |
@@ -104,9 +114,9 @@ Das Ergebnis ist eine kleine, aber nicht garantiert die kleinstmögliche Menge v
 Die möglichen Werte eines Parameters können von anderen Parametern abhängen:
 
 ```
-wenn foo > 3:  bar ist einer von A, B, C
-wenn foo < 1:  bar ist einer von C, D, E, F
-sonst:         bar ist leer
+wenn versicherungssumme > 250000:  gesundheitspruefung ist einer von Arztbericht, Gutachten
+wenn eintrittsalter > 60:           gesundheitspruefung ist einer von Fragebogen, Arztbericht
+sonst:                              gesundheitspruefung ist leer
 ```
 
 - Treffen mehrere Zeilen zu, sind die Werte **aller** zutreffenden Zeilen erlaubt. Die
@@ -161,22 +171,22 @@ an.
 
 | Zweck | Schreibweise | Beispiel |
 |---|---|---|
-| Rechnen | `+ - * / %`, Klammern | `(betrag + gebühr) * 2` |
-| Vergleichen | `== != < <= > >=` | `alter >= 18` |
-| Verknüpfen | `&&` (und), `\|\|` (oder), `!` (nicht) | `a > 1 && !(b == 2 \|\| c == 3)` |
-| Ist einer von | `=~ [...]` | `status =~ ['neu', 'offen']` |
-| Ist keiner von | `!~ [...]` | `status !~ ['storniert']` |
-| Text | in `'...'` oder `"..."` | `marke == 'Brand X'` |
-| Text beginnt / endet mit | `=^` / `=$` | `code =^ 'DE'` |
-| Wenn-dann-sonst | `bedingung ? wert1 : wert2` | `alter < 18 ? 'Kind' : 'Erwachsen'` |
-| Leerer Wert | `null` | `rabatt == null` |
-| Ersatz für leeren Wert | `??` | `rabatt ?? 0` |
-| Datum vergleichen | `< <= > >=` | `beginn < ende` |
-| Datum angeben | `date('JJJJ-MM-TT')` | `ende < date('2026-12-01')` |
-| Tage zwischen zwei Daten | `days(von, bis)` | `days(beginn, ende) >= 30` |
-| Volle Monate zwischen zwei Daten | `months(von, bis)` | `months(beginn, ende) >= 6` |
-| Volle Jahre zwischen zwei Daten | `years(von, bis)` | `years(geburtstag, stichtag) >= 18` |
-| Datum verschieben | `.plusDays(n)`, `.plusMonths(n)` | `beginn.plusDays(30) > ende` |
+| Rechnen | `+ - * / %`, Klammern | `(nettobeitrag + ratenzuschlag) * 12` |
+| Vergleichen | `== != < <= > >=` | `eintrittsalter >= 18` |
+| Verknüpfen | `&&` (und), `\|\|` (oder), `!` (nicht) | `eintrittsalter > 60 && !(tarif == 'Risiko' \|\| raucher == 'ja')` |
+| Ist einer von | `=~ [...]` | `zahlweise =~ ['monatlich', 'jährlich']` |
+| Ist keiner von | `!~ [...]` | `zahlweise !~ ['Einmalbeitrag']` |
+| Text | in `'...'` oder `"..."` | `tarif == 'Risiko'` |
+| Text beginnt / endet mit | `=^` / `=$` | `tarifcode =^ 'RLV'` |
+| Wenn-dann-sonst | `bedingung ? wert1 : wert2` | `raucher == 'ja' ? 'Rauchertarif' : 'Nichtrauchertarif'` |
+| Leerer Wert | `null` | `risikozuschlag == null` |
+| Ersatz für leeren Wert | `??` | `risikozuschlag ?? 0` |
+| Datum vergleichen | `< <= > >=` | `versicherungsbeginn < ablaufdatum` |
+| Datum angeben | `date('JJJJ-MM-TT')` | `versicherungsbeginn < date('2026-12-01')` |
+| Tage zwischen zwei Daten | `days(von, bis)` | `days(antragsdatum, versicherungsbeginn) >= 30` |
+| Volle Monate zwischen zwei Daten | `months(von, bis)` | `months(versicherungsbeginn, ablaufdatum) >= 60` |
+| Volle Jahre zwischen zwei Daten | `years(von, bis)` | `years(geburtsdatum, versicherungsbeginn) >= 18` |
+| Datum verschieben | `.plusDays(n)`, `.plusMonths(n)` | `antragsdatum.plusDays(30) > versicherungsbeginn` |
 
 **Parameternamen** dürfen in Ausdrücken Buchstaben (auch Umlaute und ß), Ziffern und Unterstriche
 enthalten und nicht mit einer Ziffer beginnen. Leerzeichen, Punkte und Bindestriche in Namen
@@ -187,9 +197,10 @@ funktionieren nicht.
 - `7 / 2` ergibt 3: Die Division zweier ganzer Zahlen ist eine Ganzzahldivision. Für 3.5
   `7 / 2.0` schreiben.
 - **`//` leitet einen Kommentar ein.** Der Rest des Ausdrucks wird stillschweigend ignoriert.
-- Eine Potenz-Schreibweise gibt es nicht; statt `a ** 2` `a * a` schreiben.
-- Vergleiche lassen sich nicht verketten: statt `1 < x < 5` `1 < x && x < 5` schreiben.
-- Die Differenz zweier Datumswerte gibt es nicht; dafür `days(beginn, ende)`, `months(…)` oder
+- Eine Potenz-Schreibweise gibt es nicht; statt `laufzeit ** 2` `laufzeit * laufzeit` schreiben.
+- Vergleiche lassen sich nicht verketten: statt `18 < eintrittsalter < 65`
+  `18 < eintrittsalter && eintrittsalter < 65` schreiben.
+- Die Differenz zweier Datumswerte gibt es nicht; dafür `days(versicherungsbeginn, ablaufdatum)`, `months(…)` oder
   `years(…)`. Gezählt werden nur volle Monate bzw. Jahre; liegt `bis` vor `von`, ist das Ergebnis
   negativ.
 - Wahrheitswerte und der leere Wert werden kleingeschrieben: `true`, `false`, `null`.
@@ -202,11 +213,11 @@ Generator mit einer Meldung ab, die den Ausdruck nennt:
 - bei einem Tippfehler in einem Parameternamen oder einer Funktion,
 - bei einem Syntaxfehler,
 - bei einer Division durch null,
-- wenn eine Bedingung nicht wahr oder falsch ergibt (z. B. `betrag + 1`),
+- wenn eine Bedingung nicht wahr oder falsch ergibt (z. B. `laufzeit + 1`),
 - wenn mit einem leeren Wert gerechnet oder verglichen wird.
 
 Der letzte Punkt betrifft vor allem Parameter mit bedingten Werten, die leer sein können. Dort
-zuerst prüfen: `rabatt != null && rabatt > 10`.
+zuerst prüfen: `risikozuschlag != null && risikozuschlag > 10`.
 
 ### Gut zu wissen
 
@@ -297,15 +308,16 @@ Testsuite.
 
 ```java
 SequencedMap<String, List<?>> parameters = new LinkedHashMap<>();
-parameters.put("brand", List.of("Brand X", "Brand Y"));
-parameters.put("os", List.of("98", "NT", "2000", "XP"));
+parameters.put("tarif", List.of("Kapital", "Risiko"));
+parameters.put("eintrittsalter", List.of(25, 40, 55, 70));
+parameters.put("laufzeit", List.of(10, 20, 30));
 
 Result result = AllPairs.builder(parameters)
         .constraints(constraints)
         .computed(computed)
         .previouslyTested(oldRows)
-        .passThrough(List.of("testCaseName"))
-        .distribution("brand", Distribution.preferred("Brand X"))
+        .passThrough(List.of("testfallId"))
+        .distribution("tarif", Distribution.preferred("Risiko"))
         .generate();
 ```
 
@@ -490,115 +502,264 @@ pairs.size() + impossible.size() >= maxUniquePairsExpected      (isEverythingCov
 
 ### 5. Constraint-Propagation
 
-Alles in diesem Abschnitt liegt in `ConstraintNetwork`. Die Propagation stellt verallgemeinerte Kantenkonsistenz (GAC) durch Aufzählen her. Eine
-**Domäne** ist ein `BitSet` der noch möglichen Wertindizes eines Parameters; ein Domänensatz ist
-ein `BitSet[]` über alle Parameter.
+Die Propagation sorgt dafür, dass der Generator eine Sackgasse sofort bemerkt und nicht erst,
+wenn der Testfall fast fertig ist. Der Code dazu liegt in `ConstraintNetwork`.
 
-#### `propagate(domains, queue, queued)`
+#### Die Idee an einem Beispiel
 
-Arbeitsschlange von Constraint-Indizes (`queued` verhindert Doppeleinträge). Für jeden Constraint c:
+Zwei Begriffe vorab:
 
-1. Produkt der Domänengrößen seines Scopes bilden. Ist der Scope leer oder das Produkt größer als
-   `MAX_SUPPORT_CHECKS` (4096), wird c übersprungen. Er greift später, sobald genügend seiner
-   Parameter eingeschränkt sind.
-2. Alle Wertekombinationen des Scopes aufzählen (Zähler `at[]` wie ein Kilometerzähler), jeweils
-   in `scratchRow` eintragen und `satisfies` aufrufen. Werte, die in einer erfüllenden Kombination
-   vorkommen, werden je Scope-Position in `supported[j]` vermerkt. `scratchRow` wird im
-   `finally` wieder geleert.
-3. Hat eine Position weniger unterstützte als vorhandene Werte, wird die Domäne durch
-   `supported[j]` **ersetzt** (nicht verändert) und alle anderen Constraints dieses Parameters
-   werden eingereiht. Ist `supported[j]` leer, ist das Ergebnis `false` (Sackgasse).
+- Die **Domäne** eines Parameters ist die Menge der Werte, die für ihn im Moment noch in Frage
+  kommen. Am Anfang ist das seine ganze Werteliste.
+- Der **Scope** eines Constraints sind die Parameter, von denen er abhängt.
 
-Weil Domänen ersetzt und nie in place verändert werden, dürfen Domänensätze `BitSet`-Objekte
-teilen; trotzdem kopiert `copyOf` tief, da `fix` in place arbeitet.
+Das Beispiel:
 
-#### `satisfies(row, c)`
+- `tarif`: Kapital, Risiko
+- `eintrittsalter`: 25, 40, 55, 70
+- Constraint: Den Tarif Risiko gibt es nicht mit Eintrittsalter 70. Sein Scope ist
+  {`tarif`, `eintrittsalter`}.
 
-- Ist ein Parameter des Scopes in `row` noch `null`, ist das Ergebnis `true` (noch nicht
-  entscheidbar).
-- Sonst Cache-Abfrage mit den Items des Scopes als Schlüssel. Bei Fehltreffer wird die Map für
-  das Prädikat aufgebaut (`Parameters.valueOf` je genanntem Namen) und das Ergebnis gespeichert, solange der
-  Cache des Constraints weniger als `MAX_CACHED_RESULTS` (200 000) Einträge hat.
+Wählt der Generator beim Aufbau eines Testfalls `tarif = Risiko`, passiert Folgendes:
 
-`Parameters.valueOf(name, row)` liefert für generierte Parameter den Wert aus der Zeile und berechnet
-berechnete Parameter rekursiv aus ihren Eingaben. Berechnete Werte werden nicht eigens gecacht;
-abgefedert wird das durch den Constraint-Cache. Eine `RuntimeException` der Berechnung wird als
-`IllegalStateException` mit Name und Eingaben weitergegeben.
+| Schritt | Domäne `tarif` | Domäne `eintrittsalter` |
+|---|---|---|
+| Ausgangslage | Kapital, Risiko | 25, 40, 55, 70 |
+| `tarif = Risiko` wird gewählt | Risiko | 25, 40, 55, 70 |
+| Der Constraint wird geprüft: 70 passt zu keinem verbliebenen Wert von `tarif` und wird gestrichen | Risiko | 25, 40, 55 |
 
-#### Einstiegspunkte
+Das Streichen im letzten Schritt ist die **Propagation**: Eine Wahl wird sofort auf alle
+Parameter durchgerechnet, die über Constraints mit ihr zusammenhängen. Drei Dinge folgen daraus:
+
+- **Kettenreaktion:** Verliert ein Parameter Werte, werden auch seine anderen Constraints noch
+  einmal geprüft, denn dadurch können weitere Werte anderer Parameter unmöglich werden. Das
+  wiederholt sich, bis sich nichts mehr ändert.
+- **Sackgasse:** Wird eine Domäne leer, gibt es mit der letzten Wahl keinen gültigen Testfall.
+  Die Suche nimmt die Wahl zurück und probiert den nächsten Wert (Abschnitt 6).
+- **Gezielte Auswahl:** Die Suche bietet für einen Parameter nur noch Werte aus seiner Domäne an.
+
+#### Wie ein Constraint geprüft wird
+
+Ein Wert bleibt in der Domäne, wenn es für ihn mindestens eine Kombination mit den verbliebenen
+Werten der anderen Parameter des Scopes gibt, die den Constraint erfüllt. Geprüft wird das durch
+schlichtes Ausprobieren aller Kombinationen. Im Beispiel nach `tarif = Risiko`:
+
+| `tarif` | `eintrittsalter` | Constraint erfüllt? |
+|---|---|---|
+| Risiko | 25 | ja |
+| Risiko | 40 | ja |
+| Risiko | 55 | ja |
+| Risiko | 70 | nein |
+
+Risiko, 25, 40 und 55 kommen in einer erfüllenden Kombination vor und bleiben; 70 kommt in keiner
+vor und wird gestrichen. In der Fachliteratur heißt dieses Verfahren verallgemeinerte
+Kantenkonsistenz (GAC).
+
+Das Ausprobieren hat eine Obergrenze: Hätte ein Constraint mehr als 4096 Kombinationen
+(`MAX_SUPPORT_CHECKS`, das Produkt der Domänengrößen seines Scopes), wird er in diesem Durchgang
+übersprungen. Er greift später, sobald genügend seiner Parameter eingeschränkt sind. Spätestens
+wenn alle Parameter seines Scopes festgelegt sind, bleibt genau eine Kombination, und er wird
+exakt geprüft. Die Obergrenze kostet also nie Korrektheit, nur Früherkennung. Deshalb lohnen sich
+Constraints mit kleinem Scope.
+
+#### Umsetzung in `propagate`
+
+Eine Domäne ist ein `BitSet` mit einem Bit je Wert des Parameters (gesetzt = noch möglich); die
+Domänen aller Parameter zusammen sind ein `BitSet[]`.
+
+`propagate(domains, queue, queued)` arbeitet eine Warteschlange von Constraints ab; `queued`
+verhindert, dass einer doppelt darin steht. Für jeden Constraint:
+
+1. Kombinationen zählen. Ist der Scope leer oder die Obergrenze überschritten, wird der Constraint
+   übersprungen.
+2. Alle Kombinationen ausprobieren: jeweils in die Hilfszeile `scratchRow` eintragen und
+   `satisfies` aufrufen. Werte, die in einer erfüllenden Kombination vorkommen, werden je
+   Parameter in `supported` vermerkt. Danach wird `scratchRow` wieder geleert.
+3. Für jeden Parameter des Scopes, der Werte verliert: Seine Domäne wird durch `supported`
+   ersetzt, und seine übrigen Constraints kommen in die Warteschlange. Ist `supported` leer,
+   endet `propagate` mit `false` (Sackgasse).
+
+Die Suche braucht den Stand vor einer Wahl wieder, wenn sie die Wahl zurücknimmt. Deshalb
+arbeitet jede Wahl auf einer Kopie der Domänen (`copyOf`), und der vorige Stand bleibt unberührt.
+
+#### Auswertung eines Constraints: `satisfies`
+
+- Hat ein Parameter des Scopes in der Zeile noch keinen Wert, gilt der Constraint als erfüllt: Er
+  lässt sich noch nicht entscheiden.
+- Sonst wird das Prädikat des Aufrufers ausgewertet. Das Ergebnis wird je Constraint
+  zwischengespeichert, mit den Werten des Scopes als Schlüssel, bis zu 200 000 Einträge
+  (`MAX_CACHED_RESULTS`). Dieselbe Kombination wird also nur einmal wirklich ausgewertet. Das
+  ist der Grund, warum Prädikate reine Funktionen sein müssen.
+
+Die Werte für das Prädikat liefert `Parameters.valueOf(name, row)`: für generierte Parameter den
+Wert aus der Zeile, für berechnete Parameter das Ergebnis ihrer Funktion, rekursiv aus den
+Eingaben berechnet. Wirft die Berechnung eine `RuntimeException`, wird daraus eine
+`IllegalStateException` mit Name und Eingaben.
+
+#### Vor der Suche: Basisdomänen
+
+`propagateInitially()` prüft einmal alle Constraints, bevor irgendetwas gewählt ist. Werte, die
+schon dabei herausfallen, können in keinem Testfall vorkommen. Das Ergebnis sind die
+**Basisdomänen** (`baseDomains`), von denen jede Suche ausgeht. Bleibt dabei ein Parameter ohne
+Wert, lassen die Constraints gar keinen Testfall zu (`unsatisfiable`).
+
+#### Methoden im Überblick
 
 | Methode | Zweck |
 |---|---|
-| `fix(domains, item, queue, queued)` | Reduziert die Domäne des Parameters auf `item` und reiht dessen Constraints ein; `false`, wenn `item` nicht mehr in der Domäne ist. |
-| `assign(domains, item)` | `fix` + `propagate` auf einem vom Aufrufer kopierten Domänensatz; benutzt die Suche für jede Wahl. |
-| `satisfiesConstraintsOf(i, row)` | Prüft an einer vollständigen Zeile alle Constraints von Parameter i, ohne Propagation; benutzt die Verteilung. |
-| `isEmpty()`, `isConstrained(i)`, `areConnected(i, j)`, `isNarrowed(i, domain)` | Abfragen für Ablaufsteuerung und Suche: keine Constraints, Parameter hat Constraints, gleiche Komponente, Domäne kleiner als die Basisdomäne. |
-| `domainsFor(pinned)` | Kopie von `baseDomains`, alle gesetzten Items fixiert, propagiert; `null` bei Sackgasse oder `unsatisfiable`. Ohne Constraints wird `baseDomains` selbst zurückgegeben, das Ergebnis darf also nicht verändert werden. |
+| `domainsFor(pinned)` | Die Domänen für eine Zeile, in der einige Werte schon feststehen: Kopie der Basisdomänen, feste Werte eingetragen, propagiert. `null` bei einer Sackgasse. Ohne Constraints werden die Basisdomänen selbst zurückgegeben; das Ergebnis darf deshalb nicht verändert werden. |
+| `assign(domains, item)` | Trägt eine Wahl in eine Kopie der Domänen ein und propagiert; `false` bei einer Sackgasse. Die Suche ruft das für jede Wahl auf. |
+| `fix(domains, item, …)` | Baustein der beiden vorigen: reduziert die Domäne des Parameters auf den einen Wert und reiht seine Constraints ein. |
+| `satisfiesConstraintsOf(i, row)` | Prüft an einer vollständigen Zeile alle Constraints von Parameter i, ohne Propagation. Das benutzt die Verteilung. |
+| `isEmpty()`, `isConstrained(i)` | Es gibt keine Constraints; Parameter i kommt in einem Constraint vor. |
+| `areConnected(i, j)` | Die Parameter i und j hängen direkt oder über andere Parameter durch Constraints zusammen (gleiche Komponente). |
+| `isNarrowed(i, domain)` | Die Domäne ist kleiner als die Basisdomäne von Parameter i. |
 
-Für eine vollständig belegte Zeile ist `domainsFor` eine exakte Gültigkeitsprüfung: Jede
-Scope-Domäne hat Größe 1, kein Constraint wird übersprungen.
+Für eine vollständig belegte Zeile ist `domainsFor` eine exakte Gültigkeitsprüfung: Jede Domäne
+hat genau einen Wert, also wird kein Constraint übersprungen.
 
 ### 6. Suche nach einem Testfall
 
-`AllPairs.search(pinned)` berechnet `network.domainsFor(pinned)` und startet damit eine `RowSearch`. Positionen, die
-in `pinned` gesetzt sind, bleiben fest; die übrigen werden gefüllt. Ergebnis ist die Zeile als
-`Arrays.asList`-Liste (Werte ersetzbar, das nutzt die Verteilung) oder `null`, wenn kein Testfall
-die Constraints erfüllt.
+Die Suche baut **einen** Testfall: Sie gibt einem Parameter nach dem anderen einen Wert, bis
+alle belegt sind. Der Code dazu liegt in `RowSearch`, die Bewertung der Werte in `Weighting`.
 
-#### `RowSearch`
+#### Die Idee an einem Beispiel
 
-Iteratives Backtracking mit einem Stapel paralleler Arrays, Index = Suchtiefe:
+Wieder das Beispiel aus Abschnitt 5, um einen Parameter erweitert:
+
+- `tarif`: Kapital, Risiko
+- `eintrittsalter`: 25, 40, 55, 70
+- `laufzeit`: 10, 20, 30
+- Constraint: Den Tarif Risiko gibt es nicht mit Eintrittsalter 70.
+
+Für jeden Parameter laufen dieselben drei Schritte ab:
+
+1. **Parameter wählen.** Normalerweise der nächste noch offene in Parameterreihenfolge.
+2. **Kandidaten ordnen.** Die möglichen Werte des Parameters werden bewertet und sortiert, der
+   beste zuerst. Am besten ist der Wert, der mit den schon gewählten Werten die meisten noch
+   fehlenden Paare abdeckt.
+3. **Probieren.** Der erste Kandidat wird gewählt und die Wahl propagiert (Abschnitt 5). Führt
+   sie in eine Sackgasse, kommt der nächste Kandidat an die Reihe.
+
+Ein möglicher Verlauf:
+
+| Parameter | Kandidaten, bester zuerst | Gewählt | Domänen danach |
+|---|---|---|---|
+| `tarif` | Risiko, Kapital | Risiko | `eintrittsalter`: 25, 40, 55 (70 gestrichen) |
+| `eintrittsalter` | 55, 25, 40 | 55 | unverändert |
+| `laufzeit` | 20, 10, 30 | 20 | – |
+
+Ergebnis ist der Testfall Risiko / 55 / 20. Der Wert 70 stand bei `eintrittsalter` gar nicht mehr
+zur Wahl, weil die Propagation ihn nach `tarif = Risiko` gestrichen hatte.
+
+Ohne Constraints gibt es keine Sackgassen: Jeder erste Kandidat wird genommen, und die Suche ist
+ein einziger Durchlauf. Genau so arbeitet allpairspy.
+
+#### Wenn kein Kandidat passt: zurückgehen
+
+Mit mehreren Constraints kann es vorkommen, dass für einen Parameter **alle** Kandidaten in eine
+Sackgasse führen. Dann war eine frühere Wahl falsch. Die Suche geht zurück, nimmt diese Wahl
+zurück und probiert dort den nächsten Kandidaten (Backtracking).
+
+Dabei geht sie nicht stur einen Schritt zurück, sondern überspringt Parameter, die mit dem
+Problem nichts zu tun haben können. Ein Beispiel mit vier Parametern, die in dieser Reihenfolge
+gewählt wurden:
+
+| Reihenfolge | Parameter | Über Constraints verbunden mit |
+|---|---|---|
+| 1 | `tarif` | `eintrittsalter`, `laufzeit` |
+| 2 | `eintrittsalter` | `tarif` |
+| 3 | `zahlweise` | – |
+| 4 | `laufzeit` | `tarif` |
+
+Findet sich für `laufzeit` kein Wert, kann `zahlweise` nicht schuld sein, denn `zahlweise` kommt
+in keinem Constraint vor. Die Suche springt deshalb direkt zu `eintrittsalter` zurück, der
+letzten Wahl, die mit `laufzeit` zusammenhängt, und probiert dort den nächsten Kandidaten. Die
+Wahl für `zahlweise` wird dabei ebenfalls verworfen und später neu getroffen.
+
+„Zusammenhängen“ heißt hier: direkt oder über andere Parameter durch Constraints verbunden (im
+Code eine **Komponente**, `areConnected`). `eintrittsalter` und `laufzeit` haben keinen
+gemeinsamen Constraint, hängen aber über `tarif` zusammen.
+
+Gibt es keine frühere zusammenhängende Wahl mehr, existiert kein gültiger Testfall, und das
+Ergebnis ist `null`. Weil die Suche auf diese Weise alle Möglichkeiten durchgeht, ist ein `null`
+ein Beweis und kein Aufgeben. Darauf stützt sich die Vervollständigungsphase (Abschnitt 7).
+
+#### Welcher Parameter als Nächster kommt (`nextParameter`)
+
+Grundsätzlich wird in Parameterreihenfolge gefüllt, wie in allpairspy. Eine Ausnahme: Hat die
+Propagation die Domäne eines offenen Parameters verkleinert, kommt dieser zuerst; sind es
+mehrere, der mit den wenigsten verbliebenen Werten (bei Gleichstand der vordere).
+
+Im Beispiel oben: Stünde zwischen `tarif` und `eintrittsalter` noch ein Parameter, käme
+nach `tarif = Risiko` trotzdem `eintrittsalter` als Nächster, weil seine Domäne geschrumpft ist. Der Grund: Wo
+wenige Werte übrig sind, zeigt sich eine Sackgasse am ehesten. Es ist billiger, sie sofort zu
+finden als nach zehn weiteren Wahlen.
+
+#### Wie die Kandidaten geordnet werden (`Weighting.sort`)
+
+Jeder Kandidat bekommt keine einzelne Note, sondern eine Liste von Kriterien, die der Reihe nach
+verglichen werden: Rang 1 entscheidet; nur bei Gleichstand zählt Rang 2, dann Rang 3 und so
+weiter.
+
+| Rang | Bevorzugt wird der Wert, der … | Im Code |
+|---|---|---|
+| 1 | … mit den schon gewählten Werten die meisten noch nicht abgedeckten Paare bildet. | `-newCombs[n-1]` |
+| 2 | … überhaupt noch fehlende Paare beitragen kann; unter den übrigen der am seltensten verwendete. Nur mit Constraints. | `remaining > 0 ? -1 : uses` |
+| 3 | … bisher mit wenigen Werten späterer Parameter kombiniert wurde. | `out.size()` |
+| 4 | … schon einmal verwendet wurde (vor einem noch nie verwendeten). | `newCombs[n-2]` … `newCombs[0]` |
+| 5 | … bisher häufiger in abgedeckten Kombinationen vorkam. | `-counter` |
+| 6 | … bisher mit vielen Werten früherer Parameter kombiniert wurde. | `-in.size()` |
+
+Ein Beispiel für Rang 1: Gewählt ist `tarif = Risiko`, und für `eintrittsalter` stehen 25 und
+55 zur Wahl. Kam das Paar Risiko/25 schon in einem früheren Testfall vor, Risiko/55 aber noch
+nicht, bringt 55 ein neues Paar und 25 keines. 55 steht vorn.
+
+Einzelheiten:
+
+- Rang 1 ist das eigentliche Pairwise-Prinzip. „Paare“ steht hier für den Normalfall n = 2;
+  allgemein sind es n-stellige Kombinationen, bei Rang 4 die kleineren. Kombinationen, die als
+  unmöglich bekannt sind, zählen bei Rang 1 nicht mit.
+- Die Ränge 3 bis 6 stammen unverändert aus allpairspy und sind dort als Heuristik gedacht. Ihre
+  Daten liefert die `Node`-Buchführung (Abschnitt 3).
+- Rang 2 ist eine Ergänzung für die Suche mit Constraints (`spreadSpentValues`). Ohne ihn nimmt
+  die Suche unter Werten, die nichts mehr beitragen können, immer denselben; mit Constraints
+  führt das zu deutlich mehr Testfällen. Ohne Constraints bleibt er aus, damit die Reihenfolge
+  der von allpairspy entspricht.
+- Technisch ist die Kriterienliste ein `int[]` je Wert; sortiert wird aufsteigend mit
+  `Arrays.compare`, der kleinste Schlüssel ist der beste. Deshalb die Minuszeichen bei „mehr ist
+  besser“.
+- Sind zwei Kandidaten in allen Rängen gleich, bleibt ihre Reihenfolge aus der vorigen
+  Sortierung erhalten (`List.sort` ist stabil, wie Pythons `list.sort`). Das und die Ränge selbst
+  sind Voraussetzung für die Parität (Abschnitt 12).
+
+#### Umsetzung in `RowSearch`
+
+`AllPairs.search(pinned)` berechnet mit `network.domainsFor(pinned)` die Ausgangsdomänen und
+startet eine `RowSearch`. In `pinned` können Werte schon feststehen (bei bereits getesteten
+Testfällen und in der Vervollständigungsphase); nur die übrigen Positionen werden gefüllt.
+Ergebnis ist die Zeile als Liste oder `null`. Die Liste erlaubt das Ersetzen einzelner Werte;
+das nutzt später die Verteilung.
+
+Die Suche merkt sich je Schritt („Tiefe“ d), was sie zum Zurückgehen braucht:
 
 | Array | Inhalt |
 |---|---|
-| `variable[d]` | Der in Tiefe d gewählte Parameter. |
-| `candidates[d]` | Seine Kandidaten in Probierreihenfolge. |
-| `position[d]` | Index des gerade probierten Kandidaten. |
-| `before[d]` | Der Domänensatz vor jeder Wahl in dieser Tiefe. |
+| `variable[d]` | Der in diesem Schritt gewählte Parameter. |
+| `candidates[d]` | Seine Kandidaten, bester zuerst. |
+| `position[d]` | Welcher Kandidat gerade probiert wird. |
+| `before[d]` | Die Domänen vor der Wahl in diesem Schritt. |
 
-Schleife in `run()`:
+Die Schleife in `run()` ruft drei Methoden auf:
 
-- **`open(d)`** (beim Vorwärtsgehen): wählt den Parameter, gewichtet seine Items neu
-  (`Weighting.sort`), übernimmt sie als Kandidaten (mit Constraints nur jene in der aktuellen
-  Domäne) und merkt sich den Domänensatz.
-- **`place(d)`**: probiert Kandidaten ab `position[d]`. `accepts` kopiert `before[d]`, ruft
-  `assign` und übernimmt bei Erfolg den verengten Domänensatz. Ohne Constraints wird jeder
-  Kandidat sofort angenommen, die Suche ist dann ein einziger Durchlauf ohne Backtracking.
-- **`backtrack(d)`** (kein Kandidat passt): Rücksprung zur letzten Tiefe, deren Parameter in
-  derselben Komponente liegt wie der steckengebliebene (`areConnected`). Alle Wahlen dazwischen werden
-  zurückgenommen, denn sie können die Sackgasse nicht verursacht haben. Dort geht es mit dem
-  nächsten Kandidaten weiter. Gibt es keine solche Tiefe, ist das Ergebnis `null`.
-
-#### Parameterreihenfolge (`nextParameter`)
-
-Grundsätzlich wird in Parameterreihenfolge gefüllt (wie allpairspy). Ausnahme: Gibt es offene
-Parameter, deren aktuelle Domäne kleiner ist als ihre Basisdomäne, kommt der mit den wenigsten
-möglichen Werten zuerst (bei Gleichstand der vordere). Dort zeigt sich eine Sackgasse am
-frühesten.
-
-#### Gewichtung (`Weighting.sort`)
-
-Für jedes Item des Parameters wird ein `int[]` gebildet; sortiert wird aufsteigend und
-lexikografisch (`Arrays.compare`), der kleinste Schlüssel ist der beste Kandidat. `newCombs[k]` ist
-die Anzahl der noch nicht abgedeckten (k+1)-stelligen Kombinationen der bisherigen Zeile samt
-Kandidat; bei Größe n zählen als unmöglich bekannte Kombinationen nicht mit.
-
-| Rang | Komponente | Wirkung |
-|---|---|---|
-| 1 | `-newCombs[n-1]` | Meiste neue n-Kombinationen zuerst. |
-| 2 | `remaining > 0 ? -1 : uses` | Nur mit Constraints: Werte, die noch beitragen können, zuerst; unter den übrigen der am seltensten verwendete. |
-| 3 | `out.size()` | Wenige ausgehende Verbindungen zuerst. |
-| 4 | `newCombs[n-2]` … `newCombs[0]` | Wenige neue kleinere Kombinationen zuerst. |
-| 5 | `-counter` | Häufiger verwendete Knoten zuerst. |
-| 6 | `-in.size()` | Viele eingehende Verbindungen zuerst. |
-
-Die Ränge 1 und 3 bis 6 stammen unverändert aus allpairspy. `List.sort` ist stabil wie Pythons
-`list.sort`; bei gleichen Schlüsseln bleibt die Reihenfolge der vorigen Sortierung. Beides ist
-Voraussetzung für die Parität (Abschnitt 12).
-
-Rang 2 ist der Grund für `spreadSpentValues`: Ohne ihn wiederholt die Suche bei „verbrauchten“
-Werten immer denselben, was mit Constraints die Vervollständigungsphase aufbläht. Ohne Constraints
-bleibt er aus, damit die Reihenfolge der von allpairspy entspricht.
+- **`open(d)`**, wenn ein neuer Schritt beginnt: wählt den Parameter (`nextParameter`), ordnet
+  seine Kandidaten (`Weighting.sort`), behält mit Constraints nur die aus der aktuellen Domäne
+  und merkt sich die Domänen in `before[d]`.
+- **`place(d)`**: probiert die Kandidaten ab `position[d]`. Für jeden kopiert `accepts` die
+  Domänen aus `before[d]` und ruft `assign`; bei Erfolg gelten die verkleinerten Domänen weiter.
+- **`backtrack(d)`**, wenn kein Kandidat passt: geht zum letzten Schritt zurück, dessen Parameter
+  mit dem steckengebliebenen zusammenhängt, nimmt alle Wahlen ab dort zurück und liefert dessen
+  Tiefe, oder −1, wenn es keinen gibt.
 
 ### 7. Erzeugen der Testsuite
 
@@ -720,8 +881,8 @@ Für den Generator gibt es keine bedingten Werte. Eine Definition wird vom Aufru
 übersetzt, die beide übergeben werden müssen:
 
 ```java
-parameters.put("bar", bar.values());
-constraints.add(bar.constraint());
+parameters.put("gesundheitspruefung", gesundheitspruefung.values());
+constraints.add(gesundheitspruefung.constraint());
 ```
 
 - `values()`: Vereinigung der Werte aller Zweige in Reihenfolge des ersten Auftretens, dazu die
@@ -771,7 +932,7 @@ Auswertungsfehlern auch die Werte. Sie entsteht beim Übersetzen (Syntax) oder e
 
 JEXL erlaubt in Bezeichnern nur ASCII. `encode` ersetzt deshalb außerhalb von Zeichenketten-Literalen
 jeden Buchstaben oder jede Ziffer oberhalb von U+007F durch `$` plus vierstelligen Hexwert
-(`größe` → `gr$00f6$00dfe`); `decode` kehrt das für die gemeldeten Variablennamen um. Beim
+(`prämie` → `pr$00e4mie`); `decode` kehrt das für die gemeldeten Variablennamen um. Beim
 Auswerten werden die Schlüssel des Kontexts ebenso kodiert. Parameternamen müssen aus Buchstaben,
 Ziffern und `_` bestehen und dürfen nicht mit einer Ziffer beginnen.
 
@@ -783,10 +944,10 @@ Die Schreibweisen mit Beispielen und die Stolpersteine stehen in
 - Listen-Literale `[1, 2, 3]`; `true`, `false`.
 - JEXL versteht neben `&&`, `||`, `!` auch `and`, `or`, `not`. Dokumentation und Tests verwenden
   durchgehend die Symbolform.
-- `s =~ 'a.*z'` prüft eine Zeichenkette gegen einen regulären Ausdruck; `size(s)` und
+- `tarifcode =~ 'RLV.*'` prüft eine Zeichenkette gegen einen regulären Ausdruck; `size(s)` und
   `empty(x)` sind eingebaut.
-- Methoden der Werte sind aufrufbar, z. B. `s.contains('b')`, `s.substring(0, 2)`,
-  `start.getYear()`.
+- Methoden der Werte sind aufrufbar, z. B. `tarifcode.contains('R')`, `tarifcode.substring(0, 3)`,
+  `versicherungsbeginn.getYear()`.
 - `date(2026, 3, 15)` ist die dreistellige Form von `date('2026-03-15')`.
 - `months` und `years` rechnen mit `ChronoUnit.MONTHS`/`YEARS.between`, zählen also nur volle
   Einheiten.
