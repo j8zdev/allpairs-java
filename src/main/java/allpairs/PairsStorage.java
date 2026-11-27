@@ -8,14 +8,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** Speichert jede bisher abgedeckte Kombination von 1 bis n Item-Ids. */
 final class PairsStorage {
     private final int n;
     private final Map<String, Node> nodes = new HashMap<>();
-    /**
-     * combs.get(k - 1) enthält die abgedeckten Kombinationen der Größe k, jeweils als Liste von
-     * Item-Ids.
-     */
     private final List<Set<List<String>>> combs = new ArrayList<>();
 
     PairsStorage(int n) {
@@ -25,7 +20,6 @@ final class PairsStorage {
         }
     }
 
-    /** Anzahl der abgedeckten Kombinationen der vollen Größe n. */
     int size() {
         return combs.get(n - 1).size();
     }
@@ -62,10 +56,6 @@ final class PairsStorage {
         }
     }
 
-    /**
-     * Ruft {@code action} mit den Ids jeder k-stelligen Kombination von {@code items} auf, in
-     * derselben lexikografischen Reihenfolge wie Pythons {@code itertools.combinations}.
-     */
     static void forEachCombination(
             List<Item> items, int k, Consumer<List<String>> action) {
         int size = items.size();

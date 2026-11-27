@@ -11,36 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/**
- * Ein generierter Parameter, dessen erlaubte Werte von Bedingungen über andere Parameter
- * abhängen.
- *
- * <pre>{@code
- * ConditionalValues bar = ConditionalValues.builder("bar")
- *         .when(List.of("foo"), row -> (int) row.get("foo") > 3, List.of("A", "B", "C"))
- *         .when(List.of("foo"), row -> (int) row.get("foo") < 1, List.of("C", "D", "E", "F"))
- *         .build();
- *
- * parameters.put("bar", bar.values());      // A, B, C, D, E, F und null
- * constraints.add(bar.constraint());
- * }</pre>
- *
- * <p>Erlaubt sind die Werte aller zutreffenden Bedingungen zusammen; die Reihenfolge der
- * Bedingungen spielt keine Rolle. Trifft keine zu, gelten die mit {@link Builder#otherwise}
- * angegebenen Werte; ohne {@code otherwise} ist der Parameter in solchen Testfällen {@code
- * null}.
- *
- * <p>Für den Generator ist dies ein gewöhnlicher Parameter mit allen Werten, die vorkommen
- * können, und dazu ein Constraint, der den Wert an die Bedingungen bindet. Beides muss dem
- * Generator übergeben werden, wie im Beispiel. Abdeckung, Verteilung und bereits getestete
- * Testfälle arbeiten dadurch mit den echten Werten.
- *
- * <p>Definieren mehrere Quellen, zum Beispiel mehrere Profile, Werte für denselben Parameter,
- * lassen sich die Definitionen mit {@link #merge} zusammenführen.
- *
- * <p>Die Bedingungen lassen sich auch als Ausdrücke in Textform angeben, siehe {@link
- * allpairs.jexl.Expressions#conditionalValues(String, java.util.List)}.
- */
+/** Ein Parameter, dessen erlaubte Werte von Bedingungen über andere Parameter abhängen. */
 public final class ConditionalValues {
     private static final class Branch {
         final List<String> parameters;
@@ -59,10 +30,6 @@ public final class ConditionalValues {
 
     private final String name;
     private final List<Branch> branches;
-    /**
-     * Die Werte, die erlaubt sind, wenn keine Bedingung zutrifft; null, wenn der Parameter dann
-     * null ist.
-     */
     private final Set<Object> otherwise;
 
     private ConditionalValues(String name, List<Branch> branches, Set<Object> otherwise) {
@@ -71,12 +38,10 @@ public final class ConditionalValues {
         this.otherwise = otherwise;
     }
 
-    /** Beginnt die Definition der bedingten Werte des Parameters {@code name}. */
     public static Builder builder(String name) {
         return new Builder(Objects.requireNonNull(name, "name"));
     }
 
-    /** Sammelt die Bedingungen mit ihren Werten. */
     public static final class Builder {
         private final String name;
         private final List<Branch> branches = new ArrayList<>();
@@ -86,13 +51,6 @@ public final class ConditionalValues {
             this.name = name;
         }
 
-        /**
-         * Fügt eine Bedingung mit den dann erlaubten Werten hinzu.
-         *
-         * @param parameters die Namen der Parameter, von denen die Bedingung abhängt
-         * @param condition wird mit genau diesen Parametern aufgerufen
-         * @param values die Werte, die erlaubt sind, wenn die Bedingung zutrifft
-         */
         public Builder when(
                 Collection<String> parameters,
                 Predicate<? super Map<String, Object>> condition,
@@ -106,13 +64,11 @@ public final class ConditionalValues {
             return this;
         }
 
-        /** Die Werte, die erlaubt sind, wenn keine Bedingung zutrifft. */
         public Builder otherwise(Collection<?> values) {
             this.otherwise = nonEmpty(values);
             return this;
         }
 
-        /** Schließt die Definition ab. */
         public ConditionalValues build() {
             return new ConditionalValues(name, List.copyOf(branches), otherwise);
         }
@@ -125,24 +81,10 @@ public final class ConditionalValues {
         }
     }
 
-    /** Der Name des Parameters. */
     public String name() {
         return name;
     }
 
-    /**
-     * Führt diese Definition mit einer anderen für denselben Parameter zusammen, zum Beispiel
-     * mit der eines zweiten Profils.
-     *
-     * <p>Das Ergebnis enthält die Bedingungen beider Definitionen. Die Werte für den Fall, dass
-     * keine Bedingung zutrifft, sind die {@code otherwise}-Werte beider Definitionen zusammen;
-     * sie gelten erst, wenn in keiner der beiden eine Bedingung zutrifft. Abgesehen von der
-     * Reihenfolge von {@link #values()} hängt das Ergebnis nicht davon ab, welche Definition mit
-     * welcher zusammengeführt wird.
-     *
-     * @return eine neue Definition; diese und {@code other} bleiben unverändert
-     * @throws IllegalArgumentException wenn {@code other} einen anderen Parameter beschreibt
-     */
     public ConditionalValues merge(ConditionalValues other) {
         Objects.requireNonNull(other, "other");
         if (!name.equals(other.name)) {
@@ -164,11 +106,6 @@ public final class ConditionalValues {
         return new ConditionalValues(name, List.copyOf(merged), mergedOtherwise);
     }
 
-    /**
-     * Alle Werte, die der Parameter annehmen kann, in der Reihenfolge ihres ersten Auftretens: die
-     * Werteliste des Parameters für den Generator. Endet mit {@code null}, wenn es kein {@code
-     * otherwise} gibt.
-     */
     public List<Object> values() {
         Set<Object> all = new LinkedHashSet<>();
         for (Branch branch : branches) {
@@ -182,10 +119,6 @@ public final class ConditionalValues {
         return Collections.unmodifiableList(new ArrayList<>(all));
     }
 
-    /**
-     * Der Constraint, der nur die Werte der zutreffenden Bedingungen zulässt, oder die {@code
-     * otherwise}-Werte, wenn keine zutrifft.
-     */
     public Constraint constraint() {
         Set<String> parameters = new LinkedHashSet<>();
         parameters.add(name);

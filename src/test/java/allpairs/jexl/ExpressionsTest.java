@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import allpairs.AllPairs;
+import allpairs.AllPairsBuilder;
 import allpairs.Computed;
 import allpairs.ConditionalValues;
 import allpairs.Constraint;
@@ -24,7 +25,7 @@ import org.junit.jupiter.api.Test;
 class ExpressionsTest {
     private final Expressions expressions = new Expressions();
 
-    private static List<Map<String, Object>> rows(AllPairs.Builder builder) {
+    private static List<Map<String, Object>> rows(AllPairsBuilder builder) {
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.addAll(builder.generate().rows());
         return rows;
@@ -44,7 +45,7 @@ class ExpressionsTest {
 
     @Test
     void constraintsTakeTheirParametersFromTheExpression() {
-        Constraint constraint = expressions.constraint("not (kind == 'gold' and foo * baz < 50)");
+        Constraint constraint = expressions.constraint("!(kind == 'gold' && foo * baz < 50)");
         assertEquals(List.of("kind", "foo", "baz"), constraint.parameters());
 
         List<Map<String, Object>> rows =
@@ -64,11 +65,11 @@ class ExpressionsTest {
         List<Constraint> constraints =
                 List.of(
                         expressions.constraint("start < end"),
-                        expressions.constraint("d:days(start, end) >= 30"),
-                        expressions.constraint("end < d:date('2026-12-01') or kind =~ ['gold', 'silver']"));
+                        expressions.constraint("days(start, end) >= 30"),
+                        expressions.constraint("end < date('2026-12-01') || kind =~ ['gold', 'silver']"));
         List<Computed> computed =
                 List.of(
-                        expressions.computed("duration", "d:days(start, end)"),
+                        expressions.computed("duration", "days(start, end)"),
                         expressions.computed("reminder", "start.plusDays(7)"));
 
         List<Map<String, Object>> rows =
@@ -134,7 +135,7 @@ class ExpressionsTest {
         SequencedMap<String, List<?>> parameters = parameters();
         parameters.put("bar", bar.values());
         // a constraint can test for the missing value
-        Constraint constraint = expressions.constraint("bar != null or kind != 'gold'");
+        Constraint constraint = expressions.constraint("bar != null || kind != 'gold'");
 
         List<Map<String, Object>> rows =
                 rows(AllPairs.builder(parameters).constraints(List.of(bar.constraint(), constraint)));
@@ -225,20 +226,25 @@ class ExpressionsTest {
         expected.put("a / 2.0", 3.5);
         expected.put("a % b", 1);
         expected.put("s + '!'", "hello!");
-        expected.put("a == 7 and b != 7 and a > b and a >= 7 and b < a and b <= 2", true);
-        expected.put("1 < a and a < 9", true);
+        expected.put("a == 7 && b != 7 && a > b && a >= 7 && b < a && b <= 2", true);
+        expected.put("1 < a && a < 9", true);
         expected.put("a > 3 && b > 5 || !(a == 1)", true);
-        expected.put("not (a > 3 or b > 5)", false);
+        expected.put("!(a > 3 || b > 5)", false);
         expected.put("a =~ [1, 7]", true);
         expected.put("s !~ ['x', 'y']", true);
-        expected.put("s =^ 'he' and s =$ 'lo' and s =~ 'h.*o'", true);
+        expected.put("s =^ 'he' && s =$ 'lo' && s =~ 'h.*o'", true);
         expected.put("size(s) + s.length()", 10);
         expected.put("s.contains('ell') ? s.substring(0, 2) : \"\"", "he");
-        expected.put("nichts == null and empty(nichts) and a != null", true);
+        expected.put("nichts == null && empty(nichts) && a != null", true);
         expected.put("nichts ?? 5", 5);
-        expected.put("nichts != null and nichts > 1", false);
-        expected.put("start < d:date('2026-03-15') and start.plusDays(30).getYear() == 2026", true);
-        expected.put("d:days(start, d:date(2026, 3, 15))", 14L);
+        expected.put("nichts != null && nichts > 1", false);
+        expected.put("start < date('2026-03-15') && start.plusDays(30).getYear() == 2026", true);
+        expected.put("days(start, date(2026, 3, 15))", 14L);
+        expected.put("days(date(2026, 3, 15), start)", -14L);
+        expected.put("months(start, date(2026, 6, 15))", 3L);
+        expected.put("months(start, date(2026, 3, 31))", 0L);
+        expected.put("years(date(2020, 3, 2), start)", 5L);
+        expected.put("years(date(2020, 3, 1), start)", 6L);
         // names with umlauts, also next to a string that must stay as it is
         expected.put("größe * 2", 6);
         expected.put("größe > 2 ? 'größe: $' + größe : \"\"", "größe: $3");

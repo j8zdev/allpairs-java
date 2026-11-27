@@ -196,17 +196,19 @@ class ParityTest {
 
     private static List<Map<String, Object>> run(
             Case c, List<Constraint> constraints, Distribution<?> distribution) {
-        AllPairs.Result result =
+        AllPairsBuilder builder =
                 AllPairs.builder(c.params)
                         .constraints(constraints)
                         .previouslyTested(c.tested)
-                        .n(c.n)
-                        .defaultDistribution(distribution)
-                        .generate();
+                        .n(c.n);
+        for (String name : c.params.keySet()) {
+            builder.distribution(name, distribution);
+        }
+        Result result = builder.generate();
         // the fixtures' previously tested rows are complete: kept if valid, dropped otherwise
         assertEquals(0, result.changedCount());
         assertEquals(c.tested.size(), result.unchangedCount() + result.droppedCount());
-        return result.generated();
+        return AllPairsTest.generated(result);
     }
 
     @TestFactory

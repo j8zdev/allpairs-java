@@ -11,39 +11,8 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/**
- * Ein Parameter, dessen Wert nicht vom Generator gewählt, sondern aus anderen Parametern
- * berechnet wird: aus generierten oder aus anderen berechneten.
- *
- * <pre>{@code
- * Computed.of("total", List.of("amount", "fee"),
- *         row -> (int) row.get("amount") + (int) row.get("fee"));
- * }</pre>
- *
- * <p>Berechnete Parameter erscheinen in den erzeugten Testfällen und können von {@linkplain
- * Constraint Constraints}, von {@linkplain ConditionalValues Bedingungen} und von anderen
- * berechneten Parametern verwendet werden. Zur Abdeckung zählen sie nicht: Der Generator
- * versucht nicht, ihre Werte mit etwas zu kombinieren.
- *
- * <p>Die Funktion wird mit einer Map aufgerufen, die genau die angegebenen Eingaben enthält.
- * Sie muss eine reine Funktion dieser Map sein.
- *
- * <p>Hängt die Berechnung von Bedingungen ab, lässt sie sich mit {@link #builder} Zeile für
- * Zeile angeben. Solche Definitionen aus mehreren Quellen, zum Beispiel mehreren Profilen,
- * lassen sich mit {@link #merge} zusammenführen.
- *
- * <pre>{@code
- * Computed.builder("fee")
- *         .when(List.of("amount"), row -> (int) row.get("amount") > 100, row -> 0)
- *         .otherwise(List.of("amount"), row -> (int) row.get("amount") / 10)
- *         .build();
- * }</pre>
- *
- * <p>Berechnete Parameter lassen sich auch aus Ausdrücken in Textform erzeugen, siehe {@link
- * allpairs.jexl.Expressions#computed(String, String)}.
- */
+/** Ein Parameter, der aus anderen Parametern berechnet wird. */
 public final class Computed {
-    /** Eine Zeile der Definition; {@code condition} ist null für "sonst". */
     private static final class Case {
         final List<String> inputs;
         final Predicate<? super Map<String, Object>> condition;
@@ -68,9 +37,7 @@ public final class Computed {
     }
 
     private final String name;
-    /** Die Zeilen mit Bedingung, in der Reihenfolge, in der sie geprüft werden. */
     private final List<Case> cases;
-    /** Gilt, wenn keine Bedingung zutrifft; null, wenn der Wert dann null ist. */
     private final Case otherwise;
     private final List<String> inputs;
 
@@ -88,13 +55,6 @@ public final class Computed {
         this.inputs = Collections.unmodifiableList(new ArrayList<>(all));
     }
 
-    /**
-     * Erzeugt einen berechneten Parameter.
-     *
-     * @param name der Name des berechneten Parameters
-     * @param inputs die Namen der Parameter, aus denen der Wert berechnet wird; darf leer sein
-     * @param function berechnet den Wert aus den Eingaben; darf null liefern
-     */
     public static Computed of(
             String name,
             Collection<String> inputs,
@@ -103,12 +63,10 @@ public final class Computed {
         return new Computed(name, List.of(), new Case(inputs, null, function));
     }
 
-    /** Beginnt die Definition eines berechneten Parameters, dessen Wert von Bedingungen abhängt. */
     public static Builder builder(String name) {
         return new Builder(Objects.requireNonNull(name, "name"));
     }
 
-    /** Sammelt die Zeilen in der Reihenfolge, in der ihre Bedingungen geprüft werden. */
     public static final class Builder {
         private final String name;
         private final List<Case> cases = new ArrayList<>();
@@ -118,14 +76,6 @@ public final class Computed {
             this.name = name;
         }
 
-        /**
-         * Fügt eine Zeile hinzu: Ist dies die erste zutreffende Bedingung, liefert {@code
-         * function} den Wert.
-         *
-         * @param inputs die Namen der Parameter, von denen Bedingung und Berechnung abhängen
-         * @param condition wird mit genau diesen Parametern aufgerufen
-         * @param function wird mit genau diesen Parametern aufgerufen; darf null liefern
-         */
         public Builder when(
                 Collection<String> inputs,
                 Predicate<? super Map<String, Object>> condition,
@@ -134,33 +84,17 @@ public final class Computed {
             return this;
         }
 
-        /** Die Berechnung, die gilt, wenn keine Bedingung zutrifft; ohne sie ist der Wert dann null. */
         public Builder otherwise(
                 Collection<String> inputs, Function<? super Map<String, Object>, ?> function) {
             this.otherwise = new Case(inputs, null, function);
             return this;
         }
 
-        /** Schließt die Definition ab. */
         public Computed build() {
             return new Computed(name, List.copyOf(cases), otherwise);
         }
     }
 
-    /**
-     * Führt diese Definition mit einer anderen für denselben Parameter zusammen, zum Beispiel
-     * mit der eines zweiten Profils.
-     *
-     * <p>Geprüft werden zuerst die Bedingungen dieser Definition, dann die von {@code other};
-     * die erste zutreffende bestimmt den Wert. Trifft keine zu, gilt das "sonst" dieser
-     * Definition, und nur wenn sie keines hat, das von {@code other}. Ein "sonst" verdeckt also
-     * nie eine Bedingung der anderen Definition. Wo beide Definitionen etwas anderes ergeben
-     * würden, gewinnt diese; geprüft oder gemeldet wird ein solcher Widerspruch nicht. Eine mit
-     * {@link #of} erzeugte Definition besteht nur aus einem "sonst".
-     *
-     * @return eine neue Definition; diese und {@code other} bleiben unverändert
-     * @throws IllegalArgumentException wenn {@code other} einen anderen Parameter beschreibt
-     */
     public Computed merge(Computed other) {
         Objects.requireNonNull(other, "other");
         if (!name.equals(other.name)) {
@@ -173,12 +107,10 @@ public final class Computed {
                 name, List.copyOf(merged), otherwise != null ? otherwise : other.otherwise);
     }
 
-    /** Der Name des berechneten Parameters. */
     public String name() {
         return name;
     }
 
-    /** Die Namen der Parameter, aus denen dieser berechnet wird. */
     public List<String> inputs() {
         return inputs;
     }

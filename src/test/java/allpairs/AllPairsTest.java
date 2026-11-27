@@ -82,13 +82,29 @@ class AllPairsTest {
     }
 
     /** The rows that are new or changed: what the previously tested rows did not already have. */
-    static List<Map<String, Object>> newRows(AllPairs.Result result) {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (AllPairs.Change change : result.changed()) {
-            rows.add(change.row());
+    static List<Map<String, Object>> newRows(Result result) {
+        return result.rows().subList(result.unchangedCount(), result.rows().size());
+    }
+
+    static AllPairsBuilder undistributed(AllPairsBuilder builder, Map<String, ?> parameters) {
+        for (String name : parameters.keySet()) {
+            builder.distribution(name, Distribution.none());
         }
-        rows.addAll(result.generated());
-        return rows;
+        return builder;
+    }
+
+    static List<Map<String, Object>> unchanged(Result result) {
+        return result.rows().subList(0, result.unchangedCount());
+    }
+
+    static List<Map<String, Object>> changed(Result result) {
+        int from = result.unchangedCount();
+        return result.rows().subList(from, from + result.changedCount());
+    }
+
+    static List<Map<String, Object>> generated(Result result) {
+        return result.rows().subList(
+                result.rows().size() - result.generatedCount(), result.rows().size());
     }
 
     @Test
@@ -97,10 +113,10 @@ class AllPairsTest {
         parameters.put("a", List.of(1));
         parameters.put("b", List.of("x"));
 
-        AllPairs.Result result = AllPairs.builder(parameters).generate();
+        Result result = AllPairs.builder(parameters).generate();
 
         assertEquals(List.of(Map.of("a", 1, "b", "x")), result.rows());
-        assertEquals(result.rows(), result.generated());
+        assertEquals(result.rows(), generated(result));
         assertEquals(List.of("a", "b"), new ArrayList<>(result.rows().get(0).keySet()));
         assertThrows(UnsupportedOperationException.class, () -> result.rows().clear());
         assertThrows(UnsupportedOperationException.class, () -> result.rows().get(0).put("a", 2));
@@ -108,12 +124,12 @@ class AllPairsTest {
 
     @Test
     void previouslyTestedRowsAreKeptAndNotGeneratedAgain() {
-        AllPairs.Result result =
+        Result result =
                 AllPairs.builder(small()).previouslyTested(List.of(Map.of("a", 1, "b", 3))).generate();
 
-        assertEquals(List.of(Map.of("a", 1, "b", 3)), result.unchanged());
+        assertEquals(List.of(Map.of("a", 1, "b", 3)), unchanged(result));
         assertEquals(3, result.generatedCount());
-        assertFalse(result.generated().contains(Map.of("a", 1, "b", 3)));
+        assertFalse(generated(result).contains(Map.of("a", 1, "b", 3)));
         // the whole suite: the kept row first, then the new ones
         assertEquals(4, result.rows().size());
         assertEquals(Map.of("a", 1, "b", 3), result.rows().get(0));
@@ -281,7 +297,7 @@ class AllPairsTest {
         Map<String, Object> repeated = row("a", 1, "b", 2, "c", 2);
         Map<String, Object> cannotBeCompleted = row("a", 1, "c", 1);
 
-        AllPairs.Result result =
+        Result result =
                 AllPairs.builder(parameters)
                         .constraints(
                                 List.of(Constraint.of(List.of("a", "c"), r -> !r.get("a").equals(r.get("c")))))
@@ -302,34 +318,20 @@ class AllPairsTest {
         assertEquals(2, result.unchangedCount());
         assertEquals(
                 List.of(row("a", 1, "b", 2, "c", 2, "d", 10), row("a", 1, "b", 1, "c", 2, "d", 10)),
-                result.unchanged());
+                unchanged(result));
 
-        // gaps filled in, in the order given, each with the row it came from
+        // gaps filled in, in the order given
         assertEquals(2, result.changedCount());
-        assertEquals(newA, result.changed().get(0).previous());
-        assertEquals(row("a", 2, "b", 1, "c", 1, "d", 20), result.changed().get(0).row());
-        assertEquals(newC, result.changed().get(1).previous());
-        assertEquals(row("a", 2, "b", 2, "c", 1, "d", 20), result.changed().get(1).row());
+        assertEquals(row("a", 2, "b", 1, "c", 1, "d", 20), changed(result).get(0));
+        assertEquals(row("a", 2, "b", 2, "c", 1, "d", 20), changed(result).get(1));
 
         assertEquals(4, result.droppedCount());
-        for (AllPairs.Dropped dropped : result.dropped()) {
-            AllPairs.DropReason expected =
-                    dropped.previous() == violating || dropped.previous() == cannotBeCompleted
-                            ? AllPairs.DropReason.CONSTRAINT_VIOLATED
-                            : dropped.previous() == nothingValid
-                                    ? AllPairs.DropReason.NOTHING_VALID
-                                    : dropped.previous() == repeated ? AllPairs.DropReason.DUPLICATE : null;
-            assertEquals(expected, dropped.reason(), String.valueOf(dropped.previous()));
-        }
-
         // the suite is the three groups in order, and every previous row is accounted for
-        List<Map<String, Object>> all = new ArrayList<>(result.unchanged());
-        result.changed().forEach(change -> all.add(change.row()));
-        all.addAll(result.generated());
-        assertEquals(all, result.rows());
+        assertEquals(
+                result.rows().size(),
+                result.unchangedCount() + result.changedCount() + result.generatedCount());
         assertEquals(
                 8, result.unchangedCount() + result.changedCount() + result.droppedCount());
-        assertEquals(result.generated().size(), result.generatedCount());
     }
 
     /**
@@ -398,7 +400,7 @@ class AllPairsTest {
         return parameters;
     }
 
-    private static List<Map<String, Object>> rows(AllPairs.Builder builder) {
+    private static List<Map<String, Object>> rows(AllPairsBuilder builder) {
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.addAll(newRows(builder.generate()));
         return rows;
@@ -431,7 +433,7 @@ class AllPairsTest {
     void balancedDistributionIsTheDefaultAndCostsNoRows() {
         SequencedMap<String, List<?>> parameters = thirtyParameters();
         List<Map<String, Object>> plain =
-                rows(AllPairs.builder(parameters).defaultDistribution(Distribution.none()));
+                rows(undistributed(AllPairs.builder(parameters), parameters));
         List<Map<String, Object>> balanced = rows(AllPairs.builder(parameters));
 
         assertEquals(pairsOf(plain), pairsOf(balanced));
@@ -460,9 +462,8 @@ class AllPairsTest {
         }
         List<Map<String, Object>> plain =
                 rows(
-                        AllPairs.builder(parameters)
-                                .constraints(constraints)
-                                .defaultDistribution(Distribution.none()));
+                        undistributed(
+                                AllPairs.builder(parameters).constraints(constraints), parameters));
         List<Map<String, Object>> balanced = rows(AllPairs.builder(parameters).constraints(constraints));
 
         assertEquals(pairsOf(plain), pairsOf(balanced));
@@ -490,6 +491,17 @@ class AllPairsTest {
         assertTrue(p3.get(2) > rows.size() * 0.5, p3.toString());
         // the other values still appear as often as coverage needs: 8 values of the largest parameter
         assertTrue(p0.get(0) >= 8, p0.toString());
+
+        // all at once is the same as one by one, and adds to what is already set
+        assertEquals(
+                rows,
+                rows(
+                        AllPairs.builder(parameters)
+                                .distribution("p0", Distribution.balanced())
+                                .distributions(
+                                        Map.of(
+                                                "p0", Distribution.preferred(1),
+                                                "p3", Distribution.preferred(2)))));
     }
 
     @Test
@@ -611,7 +623,7 @@ class AllPairsTest {
         SequencedMap<String, List<?>> parameters = new LinkedHashMap<>(before);
         parameters.put("flag", List.of("off", "on"));
 
-        AllPairs.Result result =
+        Result result =
                 AllPairs.builder(parameters)
                         .previouslyTested(previous)
                         .distribution("flag", Distribution.preferred("on"))
@@ -620,66 +632,17 @@ class AllPairsTest {
         assertEquals(previous.size(), result.changedCount());
         assertEquals(0, result.generatedCount());
         int on = 0;
-        for (AllPairs.Change change : result.changed()) {
+        for (int i = 0; i < previous.size(); i++) {
+            Map<String, Object> changed = changed(result).get(i);
             // what was tested stays
-            assertEquals(change.previous().get("a"), change.row().get("a"));
-            assertEquals(change.previous().get("b"), change.row().get("b"));
-            if (change.row().get("flag").equals("on")) {
+            assertEquals(previous.get(i).get("a"), changed.get("a"));
+            assertEquals(previous.get(i).get("b"), changed.get("b"));
+            if (changed.get("flag").equals("on")) {
                 on++;
             }
         }
         // "off" has to meet each of the 6 values of a and of b: 6 to 12 rows
         assertTrue(on >= previous.size() - 12 && on <= previous.size() - 6, "on: " + on);
-    }
-
-    @Test
-    void weightedDistributionKeepsTheGivenRatio() {
-        SequencedMap<String, List<?>> parameters = thirtyParameters();
-        List<Map<String, Object>> reference = rows(AllPairs.builder(parameters));
-        // p0 has 2 values, p3 has 3
-        List<Map<String, Object>> rows =
-                rows(
-                        AllPairs.builder(parameters)
-                                .distribution("p0", Distribution.weighted(Map.of(0, 0.7, 1, 0.3)))
-                                .distribution("p3", Distribution.weighted(Map.of(0, 1, 2, 3))));
-
-        assertEquals(pairsOf(reference), pairsOf(rows));
-        assertEquals(reference.size(), rows.size());
-        Map<Object, Integer> p0 = uses(parameters, rows, "p0");
-        assertEquals(0.7 * rows.size(), p0.get(0), 1.0, p0.toString());
-        // p3=1 has no weight: only as often as coverage needs it, the rest 1 : 3
-        Map<Object, Integer> p3 = uses(parameters, rows, "p3");
-        assertTrue(p3.get(1) >= 8 && p3.get(1) < rows.size() * 0.2, p3.toString());
-        assertEquals(0.25 * (rows.size() - p3.get(1)), p3.get(0), 1.0, p3.toString());
-
-        // only the ratio counts
-        List<Map<String, Object>> percent =
-                rows(
-                        AllPairs.builder(parameters)
-                                .distribution("p0", Distribution.weighted(Map.of(0, 70, 1, 30)))
-                                .distribution("p3", Distribution.weighted(Map.of(0, 25, 2, 75))));
-        assertEquals(rows, percent);
-    }
-
-    @Test
-    void rejectsInvalidWeights() {
-        assertThrows(IllegalArgumentException.class, () -> Distribution.weighted(Map.of()));
-        assertThrows(IllegalArgumentException.class, () -> Distribution.weighted(Map.of(1, 0)));
-        assertThrows(IllegalArgumentException.class, () -> Distribution.weighted(Map.of(1, -1, 2, 3)));
-        assertThrows(
-                IllegalArgumentException.class, () -> Distribution.weighted(Map.of(1, Double.NaN)));
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        AllPairs.builder(small())
-                                .distribution("a", Distribution.weighted(Map.of(1, 1, 99, 1)))
-                                .generate());
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        AllPairs.builder(small())
-                                .defaultDistribution(Distribution.weighted(Map.of(1, 1)))
-                                .generate());
     }
 
     @Test
@@ -737,9 +700,6 @@ class AllPairsTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> AllPairs.builder(small()).distribution("a", Distribution.preferred(99)).generate());
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> AllPairs.builder(small()).defaultDistribution(Distribution.preferred(1)).generate());
     }
 
     @Test
@@ -767,7 +727,7 @@ class AllPairsTest {
         noId.put("b", "y");
         noId.put("c", true);
 
-        AllPairs.Result result =
+        Result result =
                 AllPairs.builder(parameters)
                         .computed(List.of(Computed.of("d", List.of("a"), row -> row.get("a"))))
                         .previouslyTested(List.of(complete, gap, duplicate, noId))
@@ -775,34 +735,35 @@ class AllPairsTest {
                         .generate();
 
         assertEquals(2, result.unchangedCount());
-        Map<String, Object> first = result.unchanged().get(0);
+        Map<String, Object> first = unchanged(result).get(0);
         assertEquals(List.of("id", "note", "a", "b", "c", "d"), new ArrayList<>(first.keySet()));
         assertEquals("TC-1", first.get("id"));
         assertEquals("kept", first.get("note"));
         assertEquals(1, first.get("a"));
-        assertNull(result.unchanged().get(1).get("id"));
-        assertEquals(3, result.unchanged().get(1).get("a"));
+        assertNull(unchanged(result).get(1).get("id"));
+        assertEquals(3, unchanged(result).get(1).get("a"));
 
         assertEquals(1, result.changedCount());
-        Map<String, Object> completed = result.changed().get(0).row();
+        Map<String, Object> completed = changed(result).get(0);
         assertEquals("TC-2", completed.get("id"));
         assertNull(completed.get("note"));
         assertEquals(2, completed.get("a"));
         assertEquals(false, completed.get("c"));
 
         assertEquals(1, result.droppedCount());
-        assertEquals("TC-3", result.dropped().get(0).previous().get("id"));
-        assertEquals(AllPairs.DropReason.DUPLICATE, result.dropped().get(0).reason());
+        for (Map<String, Object> row : result.rows()) {
+            assertFalse("TC-3".equals(row.get("id")));
+        }
 
         assertTrue(result.generatedCount() > 0);
-        for (Map<String, Object> row : result.generated()) {
+        for (Map<String, Object> row : generated(result)) {
             assertEquals(List.of("id", "note", "a", "b", "c", "d"), new ArrayList<>(row.keySet()));
             assertNull(row.get("id"));
             assertNull(row.get("note"));
         }
 
         // the rows are the same as without pass-through
-        AllPairs.Result plain =
+        Result plain =
                 AllPairs.builder(parameters)
                         .computed(List.of(Computed.of("d", List.of("a"), row -> row.get("a"))))
                         .previouslyTested(List.of(complete, gap, duplicate, noId))

@@ -18,7 +18,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ComputedAndConditionalTest {
-    private static List<Map<String, Object>> rows(AllPairs.Builder builder) {
+    private static List<Map<String, Object>> rows(AllPairsBuilder builder) {
         List<Map<String, Object>> rows = new ArrayList<>();
         rows.addAll(AllPairsTest.newRows(builder.generate()));
         return rows;
@@ -105,15 +105,14 @@ class ComputedAndConditionalTest {
         old.put("sum", 999); // outdated: recalculated
         // c is new
 
-        AllPairs.Result result =
+        Result result =
                 AllPairs.builder(abc()).computed(computed).previouslyTested(List.of(old)).generate();
-        Map<String, Object> first = result.changed().get(0).row();
+        Map<String, Object> first = result.rows().get(0);
 
         assertEquals(1, first.get("a"));
         assertEquals(10, first.get("b"));
         assertEquals(11, first.get("sum"));
         assertEquals(1, result.changedCount());
-        assertEquals(old, result.changed().get(0).previous());
         assertEquals(first, result.rows().get(0));
     }
 
